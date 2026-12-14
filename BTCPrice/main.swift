@@ -1,15 +1,24 @@
-// Coin price menu bar gadget (BTC / ETH) — Binance USDT perpetual. Coin settings live in Coin.swift (made by build.sh).
-// Polls https://fapi.binance.com/fapi/v1/ticker/24hr every 2 s.
+// Price menu bar gadget: BTC / ETH (Binance USDT perpetual) or a stock like TQQQ (Yahoo Finance).
+// Settings live in Coin.swift (made by build.sh).
 
 import AppKit
 
-let kRest = URL(string: "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=\(kSym)")!
+let kRest = URL(string: kStock ? "https://query1.finance.yahoo.com/v8/finance/chart/\(kSym)?interval=1d&range=1d"
+                              : "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=\(kSym)")!
+/// Yahoo refuses requests without a browser-like User-Agent.
+let kRestReq: URLRequest = { var r = URLRequest(url: kRest); r.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent"); return r }()
+let kEvery: TimeInterval = kStock ? 5 : 2
+let kRef = kStock ? "Prev close" : "Today's open"     // what "Today" is measured from
 let kStream = URL(string: "wss://fstream.binance.com/market/ws/\(kSym.lowercased())@ticker")!  // not used (REST polling)
 let kAgentLabel = kBundle
 // Today's daily candle (opens 00:00 UTC, same as Binance / TradingView "D").
 let kDaily = URL(string: "https://fapi.binance.com/fapi/v1/klines?symbol=\(kSym)&interval=1d&limit=1")!
 
 func fetchDayOpen(_ done: @escaping (Double) -> Void) {
+    if kStock {   // stocks: measure from yesterday's close, like every broker app
+        URLSession.shared.dataTask(with: kRestReq) { d, _, _ in if let d, let t = parseTicker(d) { done(t.open) } }.resume()
+        return
+    }
     URLSession.shared.dataTask(with: kDaily) { d, _, _ in
         guard let d, let a = try? JSONSerialization.jsonObject(with: d) as? [[Any]], let o = (a.first?[1] as? String).flatMap(Double.init) else { return }
         done(o)
@@ -27,9 +36,14 @@ func pctText(_ price: Double, _ open: Double) -> String {
 }
 
 /// Move since today's open in whole steps of kStep (a step counts only once reached).
+/// Stocks (kStep 0): whole percent, +7%, −2%.
 /// BTC (500): $0K, +$0.5K, +$1K…   ETH (10): $0, +$10, +$20…
 func stepText(_ price: Double, _ open: Double) -> String {
     let d = price - open
+    if kStep == 0 {
+        let p = Int((d / open * 100).rounded())
+        return p == 0 ? "0%" : (p > 0 ? "+" : "−") + "\(abs(p))%"
+    }
     let steps = Int((abs(d) / kStep).rounded(.down))
     let v = Double(steps) * kStep
     let n: String
@@ -75,6 +89,19 @@ func glyphPrefix(_ f: NSFont) -> NSMutableAttributedString {
 
 struct Ticker { var last, open, high, low, changePct, quoteVol: Double }
 
+func parseTicker(_ data: Data) -> Ticker? {
+    guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    if kStock {
+        guard let r = ((j["chart"] as? [String: Any])?["result"] as? [[String: Any]])?.first,
+              let m = r["meta"] as? [String: Any], let c = (m["regularMarketPrice"] as? NSNumber)?.doubleValue else { return nil }
+        func v(_ k: String) -> Double? { (m[k] as? NSNumber)?.doubleValue }
+        let prev = v("chartPreviousClose") ?? v("previousClose") ?? c
+        return Ticker(last: c, open: prev, high: v("regularMarketDayHigh") ?? c, low: v("regularMarketDayLow") ?? c,
+                      changePct: (c - prev) / prev * 100, quoteVol: v("regularMarketVolume") ?? 0)
+    }
+    return parseTicker(j)
+}
+
 func parseTicker(_ j: [String: Any]) -> Ticker? {
     // Stream uses short keys (c,o,h,l,P,q); REST uses long ones.
     func d(_ a: String, _ b: String) -> Double? { ((j[a] ?? j[b]) as? String).flatMap(Double.init) }
@@ -85,7 +112,7 @@ func parseTicker(_ j: [String: Any]) -> Ticker? {
 
 let priceFmt: NumberFormatter = {
     let f = NumberFormatter(); f.numberStyle = .decimal; f.locale = Locale(identifier: "en_US")
-    f.minimumFractionDigits = 1; f.maximumFractionDigits = 1; return f
+    f.minimumFractionDigits = kStock ? 2 : 1; f.maximumFractionDigits = kStock ? 2 : 1; return f
 }()
 func fmt(_ v: Double) -> String { priceFmt.string(from: v as NSNumber) ?? String(v) }
 
@@ -109,7 +136,7 @@ final class App: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate {
         refreshDayOpen()
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.refreshDayOpen() }
         // One small request every 2 s (lighter than a live stream). Mark offline after 15 s without data.
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        Timer.scheduledTimer(withTimeInterval: kEvery, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.fetchRest()
             if Date().timeIntervalSince(self.lastUpdate) > 15, self.connected { self.connected = false; self.render() }
@@ -120,8 +147,8 @@ final class App: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate {
     func refreshDayOpen() { fetchDayOpen { o in DispatchQueue.main.async { self.dayOpen = o; self.render() } } }
 
     func fetchRest() {
-        URLSession.shared.dataTask(with: kRest) { [weak self] d, _, _ in
-            guard let d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let t = parseTicker(j) else { return }
+        URLSession.shared.dataTask(with: kRestReq) { [weak self] d, _, _ in
+            guard let d, let t = parseTicker(d) else { return }
             DispatchQueue.main.async { self?.connected = true; self?.apply(t) }
         }.resume()
     }
@@ -192,23 +219,25 @@ final class App: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate {
         let m = NSMenu()
         let small: [NSAttributedString.Key: Any] = [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
         func add(_ a: NSAttributedString) { let it = NSMenuItem(); it.attributedTitle = a; it.action = #selector(noop); it.target = self; m.addItem(it) }
-        add(NSAttributedString(string: "\(kSym) Perpetual · Binance", attributes: small))
+        add(NSAttributedString(string: kStock ? "\(kSym) · Nasdaq (Yahoo Finance)" : "\(kSym) Perpetual · Binance", attributes: small))
         if let t = ticker {
             add(rowText("Price", fmt(t.last), dayColor(t.last, dayOpen)))
             if let o = dayOpen {
                 let d = t.last - o
                 add(rowText("Today", String(format: "%@%@  (%@)", d >= 0 ? "+" : "−", fmt(abs(d)), pctText(t.last, o)), dayColor(t.last, o)))
-                add(rowText("Today's open", fmt(o)))
+                add(rowText(kRef, fmt(o)))
                 m.addItem(.separator())
             }
             let ch = t.last - t.open
-            add(rowText("24h change", String(format: "%@%@  (%@%.2f%%)", ch >= 0 ? "+" : "−", fmt(abs(ch)), t.changePct >= 0 ? "+" : "−", abs(t.changePct)),
-                        t.changePct >= 0 ? .systemGreen : .systemRed))
-            add(rowText("24h high", fmt(t.high)))
-            add(rowText("24h low", fmt(t.low)))
-            add(rowText("24h volume", String(format: "$%.2fB", t.quoteVol / 1e9)))
+            if !kStock {   // for stocks this is the same as "Today"
+                add(rowText("24h change", String(format: "%@%@  (%@%.2f%%)", ch >= 0 ? "+" : "−", fmt(abs(ch)), t.changePct >= 0 ? "+" : "−", abs(t.changePct)),
+                            t.changePct >= 0 ? .systemGreen : .systemRed))
+            }
+            add(rowText(kStock ? "Day high" : "24h high", fmt(t.high)))
+            add(rowText(kStock ? "Day low" : "24h low", fmt(t.low)))
+            add(rowText(kStock ? "Volume" : "24h volume", (kStock ? String(format: "%.1fM shares", t.quoteVol / 1e6) : String(format: "$%.2fB", t.quoteVol / 1e9))))
             m.addItem(.separator())
-            add(NSAttributedString(string: connected ? "Live · updates every 2 s" : "Offline — retrying…", attributes: small))
+            add(NSAttributedString(string: connected ? "Live · updates every \(Int(kEvery)) s" : "Offline — retrying…", attributes: small))
         } else {
             add(NSAttributedString(string: "Connecting to Binance…", attributes: small))
         }
@@ -238,8 +267,8 @@ final class App: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate {
 // --snapshot <file.jpg>: draw the menu bar label + dropdown with live data, for previews.
 if CommandLine.arguments.count > 2 && CommandLine.arguments[1] == "--snapshot" {
     let sem = DispatchSemaphore(value: 0); var tk: Ticker?
-    URLSession.shared.dataTask(with: kRest) { d, _, _ in
-        if let d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { tk = parseTicker(j) }
+    URLSession.shared.dataTask(with: kRestReq) { d, _, _ in
+        if let d { tk = parseTicker(d) }
         sem.signal()
     }.resume()
     sem.wait()
@@ -251,13 +280,14 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[1] == "--snapshot" {
     let a = App(); a.ticker = t; a.connected = true
     let ch = t.last - t.open
     let dcol = dayColor(t.last, dop), o = dop ?? t.last
-    let lines: [NSAttributedString] = [
+    let lines: [NSAttributedString] = [NSAttributedString?](arrayLiteral:
         a.rowText("Price", fmt(t.last), dcol),
         a.rowText("Today", String(format: "%@%@  (%@)", t.last >= o ? "+" : "−", fmt(abs(t.last - o)), pctText(t.last, o)), dcol),
-        a.rowText("Today's open", fmt(o)),
-        a.rowText("24h change", String(format: "%@%@  (%@%.2f%%)", ch >= 0 ? "+" : "−", fmt(abs(ch)), t.changePct >= 0 ? "+" : "−", abs(t.changePct)), t.changePct >= 0 ? .systemGreen : .systemRed),
-        a.rowText("24h high", fmt(t.high)), a.rowText("24h low", fmt(t.low)),
-        a.rowText("24h volume", String(format: "$%.2fB", t.quoteVol / 1e9))]
+        a.rowText(kRef, fmt(o)),
+        kStock ? nil : a.rowText("24h change", String(format: "%@%@  (%@%.2f%%)", ch >= 0 ? "+" : "−", fmt(abs(ch)), t.changePct >= 0 ? "+" : "−", abs(t.changePct)), t.changePct >= 0 ? .systemGreen : .systemRed),
+        a.rowText(kStock ? "Day high" : "24h high", fmt(t.high)), a.rowText(kStock ? "Day low" : "24h low", fmt(t.low)),
+        a.rowText(kStock ? "Volume" : "24h volume", (kStock ? String(format: "%.1fM shares", t.quoteVol / 1e6) : String(format: "$%.2fB", t.quoteVol / 1e9))))
+        .compactMap { $0 }
     let W: CGFloat = 340, lineH: CGFloat = 24, barH: CGFloat = 30
     let H = barH + 40 + CGFloat(lines.count) * lineH + 30
     let img = NSImage(size: NSSize(width: W, height: H))
@@ -274,9 +304,9 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[1] == "--snapshot" {
         NSColor(white: 0.16, alpha: 1).setFill()
         NSBezierPath(roundedRect: NSRect(x: 8, y: 8, width: W - 16, height: H - barH - 16), xRadius: 10, yRadius: 10).fill()
         var y = H - barH - 34
-        NSAttributedString(string: "\(kSym) Perpetual · Binance", attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]).draw(at: NSPoint(x: 24, y: y))
+        NSAttributedString(string: kStock ? "\(kSym) · Nasdaq (Yahoo Finance)" : "\(kSym) Perpetual · Binance", attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]).draw(at: NSPoint(x: 24, y: y))
         for l in lines { y -= lineH; l.draw(at: NSPoint(x: 24, y: y)) }
-        NSAttributedString(string: "Live · updates every 2 s", attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]).draw(at: NSPoint(x: 24, y: 18))
+        NSAttributedString(string: "Live · updates every \(Int(kEvery)) s", attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]).draw(at: NSPoint(x: 24, y: 18))
     }
     img.unlockFocus()
     let rep = NSBitmapImageRep(data: img.tiffRepresentation!)!

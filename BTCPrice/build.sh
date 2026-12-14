@@ -1,14 +1,15 @@
 #!/bin/zsh
 # Builds a coin price gadget and installs it in ~/Applications.
-#   ./build.sh btc  → BTCPrice.app      ./build.sh eth  → ETHPrice.app
-# Menu bar order (left → right): ETH, BTC, Claude.
+#   ./build.sh btc → BTCPrice.app    ./build.sh eth → ETHPrice.app    ./build.sh tqqq → TQQQPrice.app
+# Menu bar order (left → right): TQQQ, ETH, BTC, Claude.
 set -e
 cd "$(dirname "$0")"
 COIN=${1:-btc}
 case $COIN in
   btc) NAME=BTCPrice; SYM=BTCUSDT; GLYPH="₿"; COLOR=".systemOrange"; STEP=500; LEFT='["com.local.ethprice"]' ;;
   eth) NAME=ETHPrice; SYM=ETHUSDT; GLYPH="Ξ"; COLOR="NSColor(srgbRed: 0.55, green: 0.6, blue: 1, alpha: 1)"; STEP=10; LEFT='[]' ;;
-  *) echo "usage: $0 btc|eth"; exit 1 ;;
+  tqqq) NAME=TQQQPrice; SYM=TQQQ; GLYPH="TQQQ"; COLOR=".labelColor"; STEP=0; LEFT='[]' ;;
+  *) echo "usage: $0 btc|eth|tqqq"; exit 1 ;;
 esac
 BID=com.local.${COIN}price
 cat > Coin.swift <<SW
@@ -16,6 +17,7 @@ import AppKit
 let kSym = "$SYM", kGlyph = "$GLYPH", kBundle = "$BID"
 let kGlyphColor: NSColor = $COLOR
 let kStep: Double = $STEP
+let kStock = $( [ $COIN = tqqq ] && echo true || echo false )
 /// Gadgets allowed to sit left of this one.
 let kLeftOf: [String] = $LEFT
 SW

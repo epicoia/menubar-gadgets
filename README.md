@@ -1,9 +1,10 @@
 # Menu bar gadgets for macOS
 
-Three small menu bar apps (Swift + AppKit, no dependencies):
+Four small menu bar apps (Swift + AppKit, no dependencies):
 
 | Gadget | Shows |
 |---|---|
+| **TQQQ** | Live TQQQ price (Yahoo Finance, every 5 s) and today's change vs. yesterday's close as a whole percent, e.g. +7% |
 | **ETH** | Live Binance ETHUSDT perpetual price, move since today's open in $10 steps |
 | **BTC** | Live Binance BTCUSDT perpetual price, move since today's open in $0.5K steps |
 | **Claude usage** | Claude plan usage: current session % and weekly %, plus tokens used / estimated left. The ✳ pulses orange while Claude Code is working. |
@@ -11,9 +12,10 @@ Three small menu bar apps (Swift + AppKit, no dependencies):
 ![menu bar](screenshots/menubar.png)
 
 Prices are green at or above today's open (00:00 UTC daily candle) and red below it, and update every 2 s.
-The icons stay where they are (macOS remembers their spot). Launch Claude, then BTC, then ETH to get the order ETH, BTC, Claude; ⌘-drag an icon to move it.
+The icons stay where they are (macOS remembers their spot). Launch Claude, then BTC, then ETH, then TQQQ to get the order TQQQ, ETH, BTC, Claude; ⌘-drag an icon to move it.
 
 <p>
+<img src="screenshots/tqqq.jpg" width="300">
 <img src="screenshots/eth.jpg" width="300">
 <img src="screenshots/btc.jpg" width="300">
 <img src="screenshots/claude-usage.jpg" width="300">
@@ -26,6 +28,7 @@ Needs the Xcode command line tools (`xcode-select --install`). Each build instal
 ```bash
 ./BTCPrice/build.sh btc     # BTCPrice.app
 ./BTCPrice/build.sh eth     # ETHPrice.app
+./BTCPrice/build.sh tqqq    # TQQQPrice.app
 ./ClaudeUsage/build.sh      # ClaudeUsage.app
 ```
 
