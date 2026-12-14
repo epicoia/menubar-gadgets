@@ -25,39 +25,52 @@ func loadLast() -> Saved? { (try? Data(contentsOf: kLastFile)).flatMap { try? JS
 // raw = every token processed; weighted = tokens scaled by Opus price ratios, which is
 // how plan limits appear to be metered (output 5×, 1h cache write 2×, 5m 1.25×, cache read 0.1×).
 struct TokenEntry { let date: Date; let raw: Double; let weighted: Double }
-var logCache: [String: (mtime: Date, entries: [TokenEntry])] = [:]
+/// Per log file: how far we've read and what we found, so each refresh only reads new lines.
+struct LogState { var offset: UInt64 = 0; var entries: [TokenEntry] = []; var seen = Set<String>() }
+var logCache: [String: LogState] = [:]
+let logLock = NSLock()
+let usageKey = Data("\"usage\"".utf8)
+let isoFrac: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
 
-func parseLog(_ url: URL) -> [TokenEntry] {
-    guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-    let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    var seen = Set<String>(); var out: [TokenEntry] = []
-    for line in text.split(separator: "\n") where line.contains("\"usage\"") && line.contains("\"assistant\"") {
-        guard let j = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+/// Reads only the bytes added to the log since last time (logs can be hundreds of MB).
+func updateLog(_ url: URL, _ st: inout LogState) {
+    guard let fh = try? FileHandle(forReadingFrom: url) else { return }
+    defer { try? fh.close() }
+    let size = (try? fh.seekToEnd()) ?? 0
+    if size < st.offset { st = LogState() }            // file was rewritten: start over
+    guard size > st.offset else { return }
+    try? fh.seek(toOffset: st.offset)
+    guard let data = try? fh.readToEnd(), let nl = data.lastIndex(of: 10) else { return }
+    let chunk = data[data.startIndex...nl]               // only complete lines
+    st.offset += UInt64(chunk.count)
+    for line in chunk.split(separator: 10) {
+        guard line.range(of: usageKey) != nil else { continue }   // cheap skip of non-reply lines
+        guard let j = try? JSONSerialization.jsonObject(with: line) as? [String: Any], (j["type"] as? String) == "assistant",
               let m = j["message"] as? [String: Any], let u = m["usage"] as? [String: Any],
-              let ts = j["timestamp"] as? String, let d = iso.date(from: ts) else { continue }
-        if let id = m["id"] as? String { if seen.contains(id) { continue }; seen.insert(id) }
+              let ts = j["timestamp"] as? String, let d = isoFrac.date(from: ts) else { continue }
+        if let id = m["id"] as? String { if st.seen.contains(id) { continue }; st.seen.insert(id) }
         func n(_ k: String, _ o: [String: Any] = u) -> Double { (o[k] as? NSNumber)?.doubleValue ?? 0 }
         let inp = n("input_tokens"), out_ = n("output_tokens"), read = n("cache_read_input_tokens"), write = n("cache_creation_input_tokens")
         let cc = u["cache_creation"] as? [String: Any] ?? [:]
         var w1h = n("ephemeral_1h_input_tokens", cc), w5m = n("ephemeral_5m_input_tokens", cc)
         if w1h + w5m == 0 { w5m = write } else if w1h + w5m < write { w5m += write - w1h - w5m }
         if w1h > write { w1h = write }
-        out.append(TokenEntry(date: d, raw: inp + out_ + read + write,
-                              weighted: inp + 5 * out_ + 0.1 * read + 1.25 * w5m + 2 * w1h))
+        st.entries.append(TokenEntry(date: d, raw: inp + out_ + read + write,
+                                     weighted: inp + 5 * out_ + 0.1 * read + 1.25 * w5m + 2 * w1h))
     }
-    return out
 }
 
 func tokensSince(_ start: Date) -> (raw: Double, weighted: Double) {
     let dir = URL(fileURLWithPath: NSHomeDirectory() + "/.claude/projects")
     var raw = 0.0, weighted = 0.0
     guard let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return (0, 0) }
+    logLock.lock(); defer { logLock.unlock() }
     for case let u as URL in e where u.pathExtension == "jsonl" {
         guard let mt = try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, mt >= start else { continue }
-        let entries: [TokenEntry]
-        if let c = logCache[u.path], c.mtime == mt { entries = c.entries }
-        else { entries = parseLog(u); logCache[u.path] = (mt, entries) }
-        for t in entries where t.date >= start { raw += t.raw; weighted += t.weighted }
+        var st = logCache[u.path] ?? LogState()
+        updateLog(u, &st)
+        logCache[u.path] = st
+        for t in st.entries where t.date >= start { raw += t.raw; weighted += t.weighted }
     }
     return (raw, weighted)
 }
@@ -297,7 +310,7 @@ final class App: NSObject, NSApplicationDelegate {
         if working {
             phase = 0
             if frames.isEmpty {   // one 1.4 s grow-and-shrink cycle, drawn once
-                frames = (0..<16).map { starImage(scale: 0.95 + 0.3 * sin(Double($0) / 16 * 2 * .pi), working: true) }
+                frames = (0..<16).map { starImage(scale: 1 + 0.3 * sin(Double($0) / 16 * 2 * .pi), working: true) }
             }
             anim = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { [weak self] _ in
                 guard let self else { return }
