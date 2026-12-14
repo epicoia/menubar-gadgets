@@ -21,7 +21,7 @@ let kLeftOf: [String] = $LEFT
 SW
 APP=$NAME.app
 rm -rf $APP && mkdir -p $APP/Contents/MacOS
-swiftc -O -o $APP/Contents/MacOS/$NAME main.swift MenuBarPin.swift Coin.swift -framework AppKit
+swiftc -O -o $APP/Contents/MacOS/$NAME main.swift Coin.swift -framework AppKit
 cat > $APP/Contents/Info.plist <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -91,7 +91,6 @@ func fmt(_ v: Double) -> String { priceFmt.string(from: v as NSNumber) ?? String
 
 final class App: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate {
     var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    var pin: MenuBarPin?
     var ticker: Ticker?
     var lastPrice: Double?
     var socket: URLSessionWebSocketTask?
@@ -102,7 +101,8 @@ final class App: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
-        pin = MenuBarPin(allowedLeft: { kLeftOf.filter(isRunning).count }, item: { [weak self] in self?.item }, readd: { [weak self] in self?.readdItem() })
+        // Fixed spot: macOS remembers where the icon sits (no auto-moving).
+        item.autosaveName = Bundle.main.bundleIdentifier ?? "gadget"
         item.button?.title = "\(kGlyph) …"
         rebuildMenu()
         fetchRest()
@@ -187,14 +187,6 @@ final class App: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate {
     }
 
     @objc func noop() {}
-
-    /// Remove and re-create the menu bar icon so macOS places it at the far left again.
-    func readdItem() {
-        NSStatusBar.system.removeStatusItem(item)
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "\(kGlyph) …"
-        render(); rebuildMenu()
-    }
 
     func rebuildMenu() {
         let m = NSMenu()

@@ -11,7 +11,7 @@ Three small menu bar apps (Swift + AppKit, no dependencies):
 ![menu bar](screenshots/menubar.png)
 
 Prices are green at or above today's open (00:00 UTC daily candle) and red below it, and update every 2 s.
-The gadgets keep themselves at the far left of the menu bar icons, in the order ETH, BTC, Claude.
+The icons stay where they are (macOS remembers their spot). Launch Claude, then BTC, then ETH to get the order ETH, BTC, Claude; ⌘-drag an icon to move it.
 
 <p>
 <img src="screenshots/eth.jpg" width="300">

@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 APP=ClaudeUsage.app
 rm -rf $APP && mkdir -p $APP/Contents/MacOS
-swiftc -O -o $APP/Contents/MacOS/ClaudeUsage main.swift MenuBarPin.swift -framework AppKit -framework Security
+swiftc -O -o $APP/Contents/MacOS/ClaudeUsage main.swift -framework AppKit -framework Security
 cat > $APP/Contents/Info.plist <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

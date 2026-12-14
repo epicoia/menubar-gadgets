@@ -174,7 +174,6 @@ func fetchUsage() async throws -> [Window] {
 
 final class App: NSObject, NSApplicationDelegate {
     var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    var pin: MenuBarPin?
     var windows: [Window] = []
     var status = "Loading…"
     var updated: Date?
@@ -185,7 +184,8 @@ final class App: NSObject, NSApplicationDelegate {
         if readCredentials() == nil { _ = importFromKeychain() }   // first run only
         item.button?.title = " …"
         item.button?.imagePosition = .imageLeft
-        pin = MenuBarPin(allowedLeft: { ["com.local.btcprice", "com.local.ethprice"].filter(isRunning).count }, item: { [weak self] in self?.item }, readd: { [weak self] in self?.readdItem() })
+        // Fixed spot: macOS remembers where the icon sits (no auto-moving).
+        item.autosaveName = Bundle.main.bundleIdentifier ?? "gadget"
         item.button?.image = starImage(scale: 1, working: false)
         if let p = UserDefaults.standard.object(forKey: "pausedUntil") as? Date, p > Date() {
             pausedUntil = p; status = "Anthropic asked to slow down — waiting a few minutes"
@@ -230,15 +230,6 @@ final class App: NSObject, NSApplicationDelegate {
 
     @objc func reconnectAccount() {
         if importFromKeychain() { manualReload() } else { status = "Couldn't read the login — run `claude auth login` in Terminal, then Reconnect"; render() }
-    }
-
-    /// Remove and re-create the menu bar icon so macOS places it at the far left again.
-    func readdItem() {
-        NSStatusBar.system.removeStatusItem(item)
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.imagePosition = .imageLeft
-        item.button?.image = starImage(scale: 1, working: working)
-        render(); rebuildMenu()
     }
 
     /// One limit in the dropdown: "Current session  3% used   19.5M / 468M", bar, reset time.
