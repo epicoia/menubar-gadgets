@@ -4,7 +4,7 @@ Four small menu bar apps (Swift + AppKit, no dependencies):
 
 | Gadget | Shows |
 |---|---|
-| **TQQQ** | Live TQQQ price (Yahoo Finance, every 5 s) and today's change vs. yesterday's close as a whole percent, e.g. +7% |
+| **TQQQ** | Live TQQQ price incl. pre-market and after-hours (Yahoo Finance, every 5 s) and today's change vs. yesterday's close as a whole percent, e.g. +7% |
 | **ETH** | Live Binance ETHUSDT perpetual price, move since today's open in $10 steps |
 | **BTC** | Live Binance BTCUSDT perpetual price, move since today's open in $0.5K steps |
 | **Claude usage** | Claude plan usage: current session % and weekly %, plus tokens used / estimated left. The ✳ pulses orange while Claude Code is working. |

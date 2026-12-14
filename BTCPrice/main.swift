@@ -3,7 +3,7 @@
 
 import AppKit
 
-let kRest = URL(string: kStock ? "https://query1.finance.yahoo.com/v8/finance/chart/\(kSym)?interval=1d&range=1d"
+let kRest = URL(string: kStock ? "https://query1.finance.yahoo.com/v8/finance/chart/\(kSym)?interval=1m&range=1d&includePrePost=true"
                               : "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=\(kSym)")!
 /// Yahoo refuses requests without a browser-like User-Agent.
 let kRestReq: URLRequest = { var r = URLRequest(url: kRest); r.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent"); return r }()
@@ -89,13 +89,31 @@ func glyphPrefix(_ f: NSFont) -> NSMutableAttributedString {
 
 struct Ticker { var last, open, high, low, changePct, quoteVol: Double }
 
+var stockSession = ""          // "Pre-market", "Market open", "After-hours", "Closed"
+var stockClose: Double?        // last regular-hours price
+func sessionName(_ m: [String: Any]) -> String {
+    guard let tp = m["currentTradingPeriod"] as? [String: Any] else { return "" }
+    let now = Date().timeIntervalSince1970
+    func inP(_ k: String) -> Bool {
+        guard let p = tp[k] as? [String: Any], let a = (p["start"] as? NSNumber)?.doubleValue, let b = (p["end"] as? NSNumber)?.doubleValue else { return false }
+        return now >= a && now < b
+    }
+    return inP("pre") ? "Pre-market" : inP("regular") ? "Market open" : inP("post") ? "After-hours" : "Closed (overnight)"
+}
+
 func parseTicker(_ data: Data) -> Ticker? {
     guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
     if kStock {
         guard let r = ((j["chart"] as? [String: Any])?["result"] as? [[String: Any]])?.first,
-              let m = r["meta"] as? [String: Any], let c = (m["regularMarketPrice"] as? NSNumber)?.doubleValue else { return nil }
+              let m = r["meta"] as? [String: Any], let reg = (m["regularMarketPrice"] as? NSNumber)?.doubleValue else { return nil }
         func v(_ k: String) -> Double? { (m[k] as? NSNumber)?.doubleValue }
-        let prev = v("chartPreviousClose") ?? v("previousClose") ?? c
+        let prev = v("chartPreviousClose") ?? v("previousClose") ?? reg
+        // Latest 1-minute price including pre-market and after-hours (regularMarketPrice is regular hours only).
+        var c = reg
+        if let closes = ((r["indicators"] as? [String: Any])?["quote"] as? [[String: Any]])?.first?["close"] as? [Any],
+           let lastX = closes.last(where: { $0 is NSNumber }) as? NSNumber { c = lastX.doubleValue }
+        stockSession = sessionName(m)
+        stockClose = (m["regularMarketPrice"] as? NSNumber)?.doubleValue
         return Ticker(last: c, open: prev, high: v("regularMarketDayHigh") ?? c, low: v("regularMarketDayLow") ?? c,
                       changePct: (c - prev) / prev * 100, quoteVol: v("regularMarketVolume") ?? 0)
     }
@@ -226,6 +244,8 @@ final class App: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate {
                 let d = t.last - o
                 add(rowText("Today", String(format: "%@%@  (%@)", d >= 0 ? "+" : "−", fmt(abs(d)), pctText(t.last, o)), dayColor(t.last, o)))
                 add(rowText(kRef, fmt(o)))
+                if kStock, let rc = stockClose, stockSession != "Market open", abs(rc - o) > 0.001 { add(rowText("Today's close", fmt(rc))) }
+                if kStock, !stockSession.isEmpty { add(rowText("Session", stockSession)) }
                 m.addItem(.separator())
             }
             let ch = t.last - t.open
@@ -284,6 +304,8 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[1] == "--snapshot" {
         a.rowText("Price", fmt(t.last), dcol),
         a.rowText("Today", String(format: "%@%@  (%@)", t.last >= o ? "+" : "−", fmt(abs(t.last - o)), pctText(t.last, o)), dcol),
         a.rowText(kRef, fmt(o)),
+        kStock && stockSession != "Market open" ? stockClose.flatMap { abs($0 - o) > 0.001 ? a.rowText("Today's close", fmt($0)) : nil } : nil,
+        kStock && !stockSession.isEmpty ? a.rowText("Session", stockSession) : nil,
         kStock ? nil : a.rowText("24h change", String(format: "%@%@  (%@%.2f%%)", ch >= 0 ? "+" : "−", fmt(abs(ch)), t.changePct >= 0 ? "+" : "−", abs(t.changePct)), t.changePct >= 0 ? .systemGreen : .systemRed),
         a.rowText(kStock ? "Day high" : "24h high", fmt(t.high)), a.rowText(kStock ? "Day low" : "24h low", fmt(t.low)),
         a.rowText(kStock ? "Volume" : "24h volume", (kStock ? String(format: "%.1fM shares", t.quoteVol / 1e6) : String(format: "$%.2fB", t.quoteVol / 1e9))))
