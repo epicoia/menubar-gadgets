@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 COIN=${1:-btc}
 case $COIN in
   btc) NAME=BTCPrice; SYM=BTCUSDT; GLYPH="₿"; COLOR=".systemOrange"; STEP=500; LEFT='["com.local.ethprice"]' ;;
-  eth) NAME=ETHPrice; SYM=ETHUSDT; GLYPH="Ξ"; COLOR="NSColor(srgbRed: 0.55, green: 0.6, blue: 1, alpha: 1)"; STEP=50; LEFT='[]' ;;
+  eth) NAME=ETHPrice; SYM=ETHUSDT; GLYPH="Ξ"; COLOR="NSColor(srgbRed: 0.55, green: 0.6, blue: 1, alpha: 1)"; STEP=10; LEFT='[]' ;;
   *) echo "usage: $0 btc|eth"; exit 1 ;;
 esac
 BID=com.local.${COIN}price

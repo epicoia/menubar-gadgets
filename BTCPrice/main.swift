@@ -27,7 +27,7 @@ func pctText(_ price: Double, _ open: Double) -> String {
 }
 
 /// Move since today's open in whole steps of kStep (a step counts only once reached).
-/// BTC (500): $0K, +$0.5K, +$1K…   ETH (50): $0, +$50, +$100…
+/// BTC (500): $0K, +$0.5K, +$1K…   ETH (10): $0, +$10, +$20…
 func stepText(_ price: Double, _ open: Double) -> String {
     let d = price - open
     let steps = Int((abs(d) / kStep).rounded(.down))

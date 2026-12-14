@@ -4,7 +4,7 @@ Three small menu bar apps (Swift + AppKit, no dependencies):
 
 | Gadget | Shows |
 |---|---|
-| **ETH** | Live Binance ETHUSDT perpetual price, move since today's open in $50 steps |
+| **ETH** | Live Binance ETHUSDT perpetual price, move since today's open in $10 steps |
 | **BTC** | Live Binance BTCUSDT perpetual price, move since today's open in $0.5K steps |
 | **Claude usage** | Claude plan usage: current session % and weekly %, plus tokens used / estimated left. The ✳ pulses orange while Claude Code is working. |
 
